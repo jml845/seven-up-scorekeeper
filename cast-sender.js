@@ -1,6 +1,6 @@
 (function () {
   const NAMESPACE = 'urn:x-cast:com.sevenup.scoreboard';
-  const SENDER_BUILD = 92;
+  const SENDER_BUILD = 93;
   const ACK_TIMEOUT_MS = 700;
   const MAX_SEND_ATTEMPTS = 5;
   const HEARTBEAT_INTERVAL_MS = 10000;
@@ -14,6 +14,7 @@
   let foregroundTotalMs = 0;
   let firstDevicesAt = null;
   let chooserPending = false;
+  let videoTest = {running:false,state:'idle',phase:''};
   function launchContext() {
     const modes = ['fullscreen', 'standalone', 'minimal-ui', 'browser'];
     const displayMode = modes.find(mode => window.matchMedia?.(`(display-mode: ${mode})`).matches) || 'unknown';
@@ -181,6 +182,8 @@
     if (message.decoderFrames != null) decoderFrames = Number(message.decoderFrames) || 0;
     if (message.decoderGame != null) decoderGame = String(message.decoderGame);
     if (message.decoderAttempt != null) decoderAttempt = Number(message.decoderAttempt) || 0;
+    if(message.videoTestStatus)videoTest={...videoTest,...message.videoTestStatus};
+    if(message.type==='VIDEO_TEST_STATUS'){videoTest={running:Boolean(message.running),state:String(message.state||''),phase:String(message.phase||'')};recordFlight('video_test_status',{...videoTest,reason:message.reason||''});publishStatus();return}
     if (message.type === 'READY') {
       receiverReady = true;
       receiverBuild = Number(message.receiverBuild) || null;
@@ -326,6 +329,19 @@
     return true;
   }
 
+  function runVideoTest(action,event){
+    if(event?.type!=='click'||event.isTrusted!==true)return false;
+    const session=currentSession();
+    if(!session||!connectedState(session.getSessionState?.())||!receiverReady){notify('Connect to the TV before running this test.');return false}
+    if((receiverBuild||0)<101){notify('Disconnect and cast again to load TV receiver 101.');return false}
+    if(action!=='start'&&action!=='stop')return false;
+    if(action==='start'&&videoTest.running)return false;
+    if(action==='start')videoTest={running:true,state:'requested',phase:''};
+    recordFlight('video_test_command',{action});publishStatus();
+    try{Promise.resolve(session.sendMessage(NAMESPACE,{type:'VIDEO_TEST',action})).catch(()=>{videoTest={running:false,state:'send_failed',phase:''};notify('Could not send the TV test command.');publishStatus()})}catch{videoTest={running:false,state:'send_failed',phase:''};notify('Could not send the TV test command.');publishStatus()}
+    return true;
+  }
+
   function stop() {
     stopRequestedAt = Date.now();
     recordFlight('stop_requested');
@@ -337,7 +353,7 @@
     return {
       senderBuild:SENDER_BUILD,
       documentId, loadedAt, apiCallbackAt, contextReadyAt,
-      ...launchContext(), ...discoveryTiming(), chooserPending,
+      ...launchContext(), ...discoveryTiming(), chooserPending, videoTest,
       apiAvailable,
       apiReady:ready,
       devicesAvailable,
@@ -381,7 +397,7 @@
     publishStatus();
   }
 
-  window.sevenUpCast = {send, retry, openChooser, stop, getDiagnostics, exportDiagnostics, clearDiagnostics, isReady:() => ready, hasDevices:() => devicesAvailable};
+  window.sevenUpCast = {send, retry, openChooser, runVideoTest, stop, getDiagnostics, exportDiagnostics, clearDiagnostics, isReady:() => ready, hasDevices:() => devicesAvailable};
 
   function initializeCast(available = false, reason = 'startup') {
     if (available === true) apiAvailable = true;

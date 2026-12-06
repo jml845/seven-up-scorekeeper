@@ -1,7 +1,7 @@
 (function(){
   const winnerStyles=document.createElement('link');winnerStyles.rel='stylesheet';winnerStyles.href='winner.css?v=16';document.head.appendChild(winnerStyles);
   const NAMESPACE='urn:x-cast:com.sevenup.scoreboard';
-  const RECEIVER_BUILD=100;
+  const RECEIVER_BUILD=101;
   const context=cast.framework.CastReceiverContext.getInstance();
   const receiverStartedAt=new Date().toISOString();
   const idle=document.querySelector('#idle'),board=document.querySelector('#scoreboard');
@@ -52,6 +52,7 @@
   setInterval(keepScreenAwake,60000);
   function render(data){
     lastData=data;
+    if(videoTest?.running)return;
     if(!data)return;idle.classList.add('hidden');board.classList.remove('hidden');
     if(data.status==='stats'){
       clearEffects();
@@ -88,7 +89,7 @@
   const lastSequenceBySender=new Map(),knownSenderIds=new Set(),receiverEvents=[];
   function reply(senderId,data){try{context.sendCustomMessage?.(NAMESPACE,senderId,data)}catch{}}
   function recordReceiverEvent(event,detail={}){const row={at:new Date().toISOString(),event:String(event),...detail};receiverEvents.push(row);if(receiverEvents.length>30)receiverEvents.shift();for(const senderId of knownSenderIds)reply(senderId,{type:'RECEIVER_EVENT',receiverBuild:RECEIVER_BUILD,...row});return row}
-  function receiverDiagnostics(){return {receiverStartedAt,lastReceiverEvent:receiverEvents.at(-1)||null}}
+  function receiverDiagnostics(){return {receiverStartedAt,lastReceiverEvent:receiverEvents.at(-1)||null,videoTestStatus:videoTest?.status||{running:false}}}
   function primerStatus(){return {decoderState:primerState,decoderFrames:primerFrames,decoderGame:primerGameId,decoderAttempt:primerAttempt}}
   function publishPrimer(){for(const senderId of knownSenderIds)reply(senderId,{type:'DECODER',receiverBuild:RECEIVER_BUILD,...primerStatus()})}
   function mediaFailureDetails(video,reason,error){return {reason,effectKey:video?.dataset?.effectKey||'',source:(video?.currentSrc||video?.src||video?.querySelector?.('source')?.src||'').split('/').pop().slice(0,160),mediaErrorCode:Number(video?.error?.code)||0,mediaErrorMessage:String(video?.error?.message||error?.message||'').slice(0,160),errorName:String(error?.name||'').slice(0,80),readyState:Number(video?.readyState)||0,networkState:Number(video?.networkState)||0,currentTime:Number(video?.currentTime)||0,videoWidth:Number(video?.videoWidth)||0,videoHeight:Number(video?.videoHeight)||0,decodedFrames:Number(video?._decodedFrames)||0,paused:Boolean(video?.paused),ended:Boolean(video?.ended)}}
@@ -107,11 +108,23 @@
     video.addEventListener('error',()=>{if(isCurrent())retryOrFailPrimer('media_error')});
     try{const started=video.play();if(started?.catch)started.catch(error=>{if(isCurrent())retryOrFailPrimer('play_rejected',error)})}catch(error){if(isCurrent())retryOrFailPrimer('play_rejected',error)}
   }
+  const videoTest=window.createCastVideoTest?.({
+    report:status=>{recordReceiverEvent('video_test',status);for(const senderId of knownSenderIds)reply(senderId,{type:'VIDEO_TEST_STATUS',receiverBuild:RECEIVER_BUILD,...status})},
+    done:()=>{if(lastData)render(lastData)}
+  })||null;
+  let videoTestOwner='';
+  function handleVideoTest(data,senderId){
+    if(!videoTest){reply(senderId,{type:'VIDEO_TEST_STATUS',state:'unavailable',running:false});return}
+    if(data.action==='stop'){videoTest.stop('user');return}
+    if(data.action!=='start')return;
+    if(!videoTest.running){clearEffects();removePrimer();if(primerState!=='ready'&&primerState!=='failed'){primerState='armed';primerFrames=0;primerAttempt=0}videoTestOwner=senderId}
+    videoTest.start();
+  }
   const systemEvents=cast.framework.system?.EventType||{};
   if(systemEvents.SENDER_CONNECTED)context.addEventListener(systemEvents.SENDER_CONNECTED,event=>recordReceiverEvent('sender_connected',{senderId:event.senderId||''}));
-  if(systemEvents.SENDER_DISCONNECTED)context.addEventListener(systemEvents.SENDER_DISCONNECTED,event=>{recordReceiverEvent('sender_disconnected',{senderId:event.senderId||'',reason:String(event.reason||'')});knownSenderIds.delete(event.senderId||'')});
+  if(systemEvents.SENDER_DISCONNECTED)context.addEventListener(systemEvents.SENDER_DISCONNECTED,event=>{recordReceiverEvent('sender_disconnected',{senderId:event.senderId||'',reason:String(event.reason||'')});knownSenderIds.delete(event.senderId||'');if(event.senderId===videoTestOwner)videoTest?.stop('sender_disconnected')});
   if(systemEvents.SHUTDOWN)context.addEventListener(systemEvents.SHUTDOWN,event=>recordReceiverEvent('shutdown',{reason:String(event.reason||'')}));
-  context.addCustomMessageListener(NAMESPACE,event=>{const data=event.data||{},senderId=event.senderId||'';if(senderId)knownSenderIds.add(senderId);if(data.type==='HELLO'){reply(senderId,{type:'READY',receiverBuild:RECEIVER_BUILD,...receiverDiagnostics(),...primerStatus()});return}if(data.type==='PING'){reply(senderId,{type:'PONG',seq:Number(data.seq)||0,receiverBuild:RECEIVER_BUILD,...receiverDiagnostics(),...primerStatus()});return}if(data.type==='STATE'){const seq=Number(data.seq)||0,last=lastSequenceBySender.get(senderId)||0;if(seq>last){lastSequenceBySender.set(senderId,seq);render(data.scoreboard)}reply(senderId,{type:'ACK',seq,receiverBuild:RECEIVER_BUILD,...primerStatus()});return}render(data)});
+  context.addCustomMessageListener(NAMESPACE,event=>{const data=event.data||{},senderId=event.senderId||'';if(senderId)knownSenderIds.add(senderId);if(data.type==='VIDEO_TEST'){handleVideoTest(data,senderId);return}if(data.type==='HELLO'){reply(senderId,{type:'READY',receiverBuild:RECEIVER_BUILD,...receiverDiagnostics(),...primerStatus()});return}if(data.type==='PING'){reply(senderId,{type:'PONG',seq:Number(data.seq)||0,receiverBuild:RECEIVER_BUILD,...receiverDiagnostics(),...primerStatus()});return}if(data.type==='STATE'){const seq=Number(data.seq)||0,last=lastSequenceBySender.get(senderId)||0;if(seq>last){lastSequenceBySender.set(senderId,seq);render(data.scoreboard)}reply(senderId,{type:'ACK',seq,receiverBuild:RECEIVER_BUILD,...primerStatus()});return}render(data)});
   recordReceiverEvent('receiver_started',{receiverBuild:RECEIVER_BUILD});
   context.start();
 })();

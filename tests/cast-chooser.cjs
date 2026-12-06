@@ -45,11 +45,23 @@ for(const code of ['cancel','receiver_unavailable']){
 }
 a.context.requestSession=()=>{throw Error('sync_failure')};a.s.sevenUpCast.openChooser({type:'click',isTrusted:true});assert.equal(a.s.sevenUpCast.getDiagnostics().chooserPending,false);
 const unavailable=setup(false);let unreadyCalls=0;unavailable.context.requestSession=()=>unreadyCalls++;unavailable.s.sevenUpCast.openChooser({type:'click',isTrusted:true});assert.equal(unreadyCalls,0);
-let added=0,removed=0,hellos=0,receiverMessage;
-const session={getSessionState:()=> 'started',getSessionId:()=> 'session',addMessageListener:(namespace,listener)=>{added++;receiverMessage=listener},removeMessageListener:()=>removed++,sendMessage:async(n,m)=>{if(m.type==='HELLO')hellos++}};
+let added=0,removed=0,hellos=0,receiverMessage;const sentCommands=[];
+const session={getSessionState:()=> 'started',getSessionId:()=> 'session',addMessageListener:(namespace,listener)=>{added++;receiverMessage=listener},removeMessageListener:()=>removed++,sendMessage:async(n,m)=>{sentCommands.push(m);if(m.type==='HELLO')hellos++}};
 a.current(session);a.s.document.dispatchEvent(new a.s.Event('visibilitychange'));const before={added,removed,hellos};a.context.requestSession=()=>Promise.resolve();a.s.sevenUpCast.openChooser({type:'click',isTrusted:true});await Promise.resolve();assert.deepEqual({added,removed,hellos},before);
 receiverMessage('test',JSON.stringify({type:'RECEIVER_EVENT',event:'media_failure',phase:'effect',reason:'startup_timeout',source:'bust.mp4',readyState:4,currentTime:1.2,videoWidth:640,paused:false}));
 const mediaRow=JSON.parse(a.s.sevenUpCast.exportDiagnostics()).events.filter(e=>e.type==='receiver_event').at(-1);assert.equal(mediaRow.phase,'effect');assert.equal(mediaRow.readyState,4);assert.equal(mediaRow.currentTime,1.2);assert.equal(mediaRow.source,'bust.mp4');assert.equal(mediaRow.paused,false);
+receiverMessage('test',JSON.stringify({type:'READY',receiverBuild:100}));
+assert.equal(a.s.sevenUpCast.runVideoTest('start',{type:'click',isTrusted:true}),false,'old receiver cannot start unsupported test');
+receiverMessage('test',JSON.stringify({type:'READY',receiverBuild:101}));
+assert.equal(a.s.sevenUpCast.runVideoTest('start',{type:'click',isTrusted:false}),false);
+const testUi={window:a.s,castVideoTestBtn:{},castVideoStopBtn:{},renderCastHelp:()=>{}};
+vm.runInNewContext(app.split('\n').find(line=>line.startsWith('castVideoTestBtn.onclick=')),testUi);
+testUi.castVideoTestBtn.onclick({type:'click',isTrusted:true});
+assert.equal(sentCommands.filter(m=>m.type==='VIDEO_TEST'&&m.action==='start').length,1);
+a.s.sevenUpCast.runVideoTest('start',{type:'click',isTrusted:true});assert.equal(sentCommands.filter(m=>m.type==='VIDEO_TEST'&&m.action==='start').length,1);
+receiverMessage('test',JSON.stringify({type:'VIDEO_TEST_STATUS',state:'stage_started',phase:'plain',running:true}));assert.equal(a.s.sevenUpCast.getDiagnostics().videoTest.phase,'plain');
+a.s.sevenUpCast.runVideoTest('stop',{type:'click',isTrusted:true});assert.equal(sentCommands.at(-1).action,'stop');
+receiverMessage('test',JSON.stringify({type:'VIDEO_TEST_STATUS',state:'canceled',running:false}));assert.equal(a.s.sevenUpCast.getDiagnostics().videoTest.running,false);
 const t=setup();t.tick(1200);assert.equal(t.s.sevenUpCast.getDiagnostics().visibleForMs,1200);
 t.s.document.visibilityState='hidden';t.s.document.dispatchEvent(new t.s.Event('visibilitychange'));t.tick(5000);
 assert.equal(t.s.sevenUpCast.getDiagnostics().totalVisibleMs,1200);assert.equal(t.s.sevenUpCast.getDiagnostics().visibleForMs,0);
