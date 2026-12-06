@@ -14,6 +14,7 @@ HTMLMediaElement.prototype.play=function(){
     if(mode==='failed-primer'||mode==='all-errors'||(mode==='normal-fallback'&&video.playbackRate!==1))return Promise.reject(new DOMException('simulated codec rejection','NotSupportedError'));
   }else{
     plays.push(video.dataset.effectKey);
+    if(mode==='source-errors'){setTimeout(()=>video.querySelector('source').dispatchEvent(new Event('error')),2);return Promise.resolve()}
     if(mode==='all-errors'){setTimeout(()=>{video.dispatchEvent(new Event('error'));video.dispatchEvent(new Event('ended'))},2);return Promise.reject(new Error('simulated effect decoder rejection'))}
   }
   setTimeout(()=>video.dispatchEvent(new Event('playing')),1);setTimeout(()=>video.dispatchEvent(new Event('ended')),60);return Promise.resolve();
@@ -46,5 +47,6 @@ setTimeout(()=>{
  expect(maxDecoders===1,'single active decoder including probe');expect(premature===0,'no reveal before decoded visible frames');
  mode='timeout';rates.length=0;plays.length=0;send('timeout-game');
 },1100);
-setTimeout(()=>{expect(rates.join(',')==='4,1','probe timeout retries only once');expect(plays.join(',')==='p1:bust,p1:x2','two bounded probe timeouts still permit effect playback');expect(!document.querySelector('.decoder-primer,.fx-video'),'bounded probe/effect timers release decoder');document.body.dataset.recovery=failures.length?failures.join('|'):'passed'},9450);
+setTimeout(()=>{expect(rates.join(',')==='4,1','probe timeout retries only once');expect(plays.join(',')==='p1:bust,p1:x2','two bounded probe timeouts still permit effect playback');expect(!document.querySelector('.decoder-primer,.fx-video'),'bounded probe/effect timers release decoder');mode='source-errors';plays.length=0;send('source-error-game')},9450);
+setTimeout(()=>{expect(plays.join(',')==='p1:bust,p1:bust,p1:x2,p1:x2','source errors trigger bounded immediate retries and progress');expect(received.filter(d=>d.event==='media_failure'&&d.phase==='effect'&&d.reason==='media_error').length>=4,'source-target failures reported as media_error without waiting for timeout');expect(!document.querySelector('.fx-video'),'source error queue releases decoder');document.body.dataset.recovery=failures.length?failures.join('|'):'passed'},9800);
 </script></body></html>
