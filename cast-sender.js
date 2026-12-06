@@ -7,6 +7,11 @@
   const HEARTBEAT_TIMEOUT_MS = 16000;
   const FLIGHT_LOG_KEY = 'flipcast-cast-flight-recorder-v1';
   const MAX_FLIGHT_EVENTS = 250;
+  const documentId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const loadedAt = new Date().toISOString();
+  let apiCallbackAt = null;
+  let contextReadyAt = null;
+  let reconcileTimer = null;
   let ready = false;
   let apiAvailable = false;
   let devicesAvailable = false;
@@ -55,7 +60,7 @@
   const publishStatus = () => window.dispatchEvent(new CustomEvent('sevenup-cast-status', {detail:getDiagnostics()}));
 
   function recordFlight(type, detail = {}) {
-    const row = {at:new Date().toISOString(), type:String(type), build:SENDER_BUILD, visibility:document.visibilityState, online:navigator.onLine, ...detail};
+    const row = {at:new Date().toISOString(), documentId, type:String(type), build:SENDER_BUILD, visibility:document.visibilityState, online:navigator.onLine, ...detail};
     flightLog.push(row);
     if (flightLog.length > MAX_FLIGHT_EVENTS) flightLog.splice(0, flightLog.length - MAX_FLIGHT_EVENTS);
     try { localStorage.setItem(FLIGHT_LOG_KEY, JSON.stringify(flightLog)); } catch {}
@@ -259,11 +264,15 @@
 
   function retry() {
     const session = currentSession();
-    if (!session || !connectedState(session.getSessionState?.())) return notify('Choose a TV with the Cast button first.');
+    if (!session || !connectedState(session.getSessionState?.())) {
+      initializeCast(window.chrome?.cast?.isAvailable === true, 'manual_recheck');
+      return notify(devicesAvailable ? 'TV availability checked. Choose a TV with the Cast button.' : ready ? 'TV availability checked. No TVs found yet; discovery is managed by Chrome.' : 'Google Cast is not ready yet. Check your connection and try again.');
+    }
     if (pendingScoreboard) pendingScoreboard.attempts = 0;
     receiverReady = false;
     if (activeSession === session) sendHello();
     else attachSession(session);
+    return true;
   }
 
   function stop() {
@@ -276,6 +285,7 @@
   function getDiagnostics() {
     return {
       senderBuild:SENDER_BUILD,
+      documentId, loadedAt, apiCallbackAt, contextReadyAt,
       apiAvailable,
       apiReady:ready,
       devicesAvailable,
@@ -321,11 +331,12 @@
 
   window.sevenUpCast = {send, retry, stop, getDiagnostics, exportDiagnostics, clearDiagnostics, isReady:() => ready, hasDevices:() => devicesAvailable};
 
-  function initializeCast(available = false) {
+  function initializeCast(available = false, reason = 'startup') {
     if (available === true) apiAvailable = true;
     const appId = window.SEVEN_UP_CAST_APP_ID;
     if (!apiAvailable || window.chrome?.cast?.isAvailable !== true || !appId || !window.cast?.framework) {
       ready = false;
+      recordFlight('cast_initialization_pending', {reason, apiAvailable, sdkAvailable:window.chrome?.cast?.isAvailable === true, frameworkAvailable:Boolean(window.cast?.framework)});
       return setAvailable(false);
     }
     try {
@@ -355,8 +366,11 @@
           }
         });
         initialized = true;
+        contextReadyAt = new Date().toISOString();
+        recordFlight('cast_context_initialized', {reason});
       }
       ready = true;
+      recordFlight('cast_state_snapshot', {reason, castState:castContext.getCastState()});
       setAvailable(castContext.getCastState() !== cast.framework.CastState.NO_DEVICES_AVAILABLE);
       const session = castContext.getCurrentSession();
       if (session && connectedState(session.getSessionState?.())) attachSession(session);
@@ -367,7 +381,19 @@
     }
   }
 
-  window.__onGCastApiAvailable = available => initializeCast(available === true);
+  window.__onGCastApiAvailable = available => {
+    apiCallbackAt = new Date().toISOString();
+    apiAvailable = available === true;
+    recordFlight('cast_api_callback', {available:available === true});
+    initializeCast(available === true, 'api_callback');
+  };
+  function scheduleReconcile(reason) {
+    if (reconcileTimer !== null) return;
+    reconcileTimer = setTimeout(() => {
+      reconcileTimer = null;
+      initializeCast(window.chrome?.cast?.isAvailable === true, reason);
+    }, 100);
+  }
   let attempts = 0;
   const initializationRetry = setInterval(() => {
     attempts += 1;
@@ -376,11 +402,11 @@
   }, 500);
   document.addEventListener('visibilitychange', () => {
     recordFlight('visibility_changed', {visibility:document.visibilityState});
-    if (document.visibilityState === 'visible' && window.chrome?.cast?.isAvailable === true) initializeCast(true);
+    if (document.visibilityState === 'visible' && window.chrome?.cast?.isAvailable === true) initializeCast(true, 'visible');
   });
-  window.addEventListener('online', () => recordFlight('network_online'));
+  window.addEventListener('online', () => { recordFlight('network_online'); scheduleReconcile('online'); });
   window.addEventListener('offline', () => recordFlight('network_offline'));
-  window.addEventListener('pageshow', event => recordFlight('page_show', {persisted:Boolean(event.persisted)}));
+  window.addEventListener('pageshow', event => { recordFlight('page_show', {persisted:Boolean(event.persisted)}); scheduleReconcile('pageshow'); });
   window.addEventListener('pagehide', event => recordFlight('page_hide', {persisted:Boolean(event.persisted)}));
   window.addEventListener('freeze', () => recordFlight('page_freeze'));
   window.addEventListener('resume', () => recordFlight('page_resume'));
@@ -392,7 +418,7 @@
       recordFlight('cast_control_interaction', {sessionState:currentSessionState()});
     }
   }, true);
-  navigator.connection?.addEventListener?.('change', () => recordFlight('connection_changed', {effectiveType:navigator.connection.effectiveType || '', type:navigator.connection.type || '', downlink:Number(navigator.connection.downlink) || null}));
+  navigator.connection?.addEventListener?.('change', () => { recordFlight('connection_changed', {effectiveType:navigator.connection.effectiveType || '', type:navigator.connection.type || '', downlink:Number(navigator.connection.downlink) || null}); scheduleReconcile('connection_change'); });
   navigator.getBattery?.().then(battery => {
     const logBattery = type => recordFlight(type, {level:Math.round(battery.level * 100), charging:battery.charging});
     logBattery('battery_status');
