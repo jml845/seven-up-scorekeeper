@@ -1,0 +1,7 @@
+# Receiver 104 — persistent normal-game video surface
+
+Jeff9731/9732 confirms both diagnostic videos played on receiver103. Normal gameplay still interrupted Freeze and lost ending artwork. This narrows the difference to normal-game lifecycle, not proof of a single hardware cause.
+
+Previously every STATE update and effect completion detached all live videos, rebuilt the board and reinserted them. Now player cards are keyed by player id and remain connected. An active matching video and its holder are untouched. Scores, badges, header/footer and foreground trim update independently; CSS order updates rankings without DOM reparenting. Removed players, new games/rounds, stats, winners and diagnostic cleanup retain intentional teardown. Ending poster templates and queue/reveal policies are unchanged.
+
+Meaningful regression harness drives repeated live score/ranking updates through six sequential effects, observes removed ancestors of active videos, checks video identity, intermediate ending posters and final ending poster. Candidate: zero detaches/identity changes, six effects complete, posters present. Existing queue, progress fallback, failure/retry, concurrency, primer recovery and diagnostic lifecycle suites pass. These mock-media browser checks do not reproduce Samsung hardware surfaces or prove physical TV motion. Receiver CSS is unchanged from103. Sender stays93. Next field check: reconnect to104, normal-game Bust then Freeze/Flip7; observe continuous motion and ending artwork.

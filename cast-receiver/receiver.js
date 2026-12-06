@@ -1,7 +1,7 @@
 (function(){
   const winnerStyles=document.createElement('link');winnerStyles.rel='stylesheet';winnerStyles.href='winner.css?v=16';document.head.appendChild(winnerStyles);
   const NAMESPACE='urn:x-cast:com.sevenup.scoreboard';
-  const RECEIVER_BUILD=103;
+  const RECEIVER_BUILD=104;
   const context=cast.framework.CastReceiverContext.getInstance();
   const receiverStartedAt=new Date().toISOString();
   const idle=document.querySelector('#idle'),board=document.querySelector('#scoreboard');
@@ -50,6 +50,28 @@
   keepScreenAwake();
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')keepScreenAwake()});
   setInterval(keepScreenAwake,60000);
+  // Never detach a playing video OR any ancestor: some Cast hardware loses
+  // its surface even if the same video node is immediately reinserted.
+  function updateGameBoard(markup){
+    const template=document.createElement('template');template.innerHTML=markup;
+    const next=template.content,container=board.querySelector(':scope > .players');
+    if(!container){board.replaceChildren(next);return}
+    for(const tag of ['header','footer'])board.querySelector(`:scope > ${tag}`)?.replaceWith(next.querySelector(tag));
+    const incoming=next.querySelector('.players'),ids=new Set([...incoming.children].map(card=>card.dataset.playerId));
+    for(const card of [...container.children])if(!ids.has(card.dataset.playerId))card.remove();
+    for(const fresh of [...incoming.children]){
+      const card=[...container.children].find(item=>item.dataset.playerId===fresh.dataset.playerId);
+      if(!card){container.appendChild(fresh);continue}
+      card.className=fresh.className;card.style.order=fresh.style.order;
+      const live=card.querySelector('.fx-video[data-effect-key]'),replacement=fresh.querySelector('.fx-video[data-effect-key]');
+      const preserve=live&&replacement&&live.dataset.effectKey===replacement.dataset.effectKey;
+      if(!preserve){card.replaceChildren(...fresh.childNodes);continue}
+      const surface=live.closest('.player-fx');
+      // Update scores, badges and trim without touching the connected surface.
+      for(const child of [...card.children])if(child!==surface)child.remove();
+      for(const child of [...fresh.children])if(!child.contains(replacement))card.appendChild(child);
+    }
+  }
   function render(data){
     lastData=data;
     if(videoTest?.running)return;
@@ -79,9 +101,8 @@
     fillEffectSlots();
     const activeEffectById=new Map();
     for(const [p,effect] of activeEffects){const key=`${p.id}:${effect}`;if(activeEffectKeys.has(key))activeEffectById.set(p.id,{effect})}
-    const liveVideos=new Map([...board.querySelectorAll('.fx-video[data-effect-key]')].map(video=>{video.remove();return [video.dataset.effectKey,video]}));
-    board.innerHTML=`<header><div><span>${data.roundActive?'CURRENT ROUND PREVIEW':'LIVE SCOREBOARD'}</span><h1>FlipCast</h1></div><div class="round">Round <b>${Number(data.round)||1}</b><small>First to ${Number(data.target)||200}</small></div></header><div class="players">${players.map((p,i)=>{const doublePulse=p.doubled&&previousDoubled.get(p.id)===false;const effects=`${p.flip7?' flip7':''}${p.frozen?' frozen':''}${p.hot?' hot':''}${p.busted?' busted':''}${p.nearVictory?' near-win':''}${doublePulse?' double-pulse':''}${p.id===newLeaderId?' new-leader':''}`;const badges=`${p.flip7?'<small class="effect-tag gold">✦ FLIP 7</small>':''}${p.lucky13?'<small class="effect-tag gold">LUCKY 13</small>':''}${p.divided?'<small class="effect-tag vengeance">÷2</small>':''}${p.frozen?'<small class="effect-tag ice">❄ FROZEN</small>':''}${p.doubled?'<small class="effect-tag double">×2</small>':''}${p.hot?'<small class="effect-tag fire">🔥 60+</small>':''}${p.nearVictory?'<small class="effect-tag electric">⚡ NEAR WIN</small>':''}${p.busted?'<small class="effect-tag bust">BUST</small>':''}`;const active=activeEffectById.get(p.id),held=active?null:heldEffects.get(String(p.id));return `<article class="player ${p.score===high&&high>0?'leader':''} ${data.roundActive?'preview':''}${effects}${active?' video-active':''}">${frozenFx(p.id,held)}${fx(p,active?.effect)}${active?'<span class="video-trim" aria-hidden="true"></span>':''}<em>${i===0?'♛':i+1}</em><strong>${esc(p.name)}<span class="effect-tags">${badges}</span>${p.score===high&&high>0?'<small class="leader-label">LEADER</small>':''}</strong><i><u style="width:${Math.min(100,p.score/data.target*100)}%"></u></i><b>${Number(p.score)||0}${data.roundActive?`<small><span>${Number(p.banked)||0}</span> <mark>+${Number(p.roundPoints)||0}</mark></small>`:''}</b></article>`}).join('')}</div><footer>${data.roundActive?'Projected totals if everyone stops now':`${Number(data.completedRounds)||0} rounds complete · ${players.length} players`}</footer>`;
-    for(const placeholder of board.querySelectorAll('.fx-video[data-effect-key]')){const live=liveVideos.get(placeholder.dataset.effectKey);if(live)placeholder.replaceWith(live)}
+    const markup=`<header><div><span>${data.roundActive?'CURRENT ROUND PREVIEW':'LIVE SCOREBOARD'}</span><h1>FlipCast</h1></div><div class="round">Round <b>${Number(data.round)||1}</b><small>First to ${Number(data.target)||200}</small></div></header><div class="players">${players.map((p,i)=>{const doublePulse=p.doubled&&previousDoubled.get(p.id)===false;const effects=`${p.flip7?' flip7':''}${p.frozen?' frozen':''}${p.hot?' hot':''}${p.busted?' busted':''}${p.nearVictory?' near-win':''}${doublePulse?' double-pulse':''}${p.id===newLeaderId?' new-leader':''}`;const badges=`${p.flip7?'<small class="effect-tag gold">✦ FLIP 7</small>':''}${p.lucky13?'<small class="effect-tag gold">LUCKY 13</small>':''}${p.divided?'<small class="effect-tag vengeance">÷2</small>':''}${p.frozen?'<small class="effect-tag ice">❄ FROZEN</small>':''}${p.doubled?'<small class="effect-tag double">×2</small>':''}${p.hot?'<small class="effect-tag fire">🔥 60+</small>':''}${p.nearVictory?'<small class="effect-tag electric">⚡ NEAR WIN</small>':''}${p.busted?'<small class="effect-tag bust">BUST</small>':''}`;const active=activeEffectById.get(p.id),held=active?null:heldEffects.get(String(p.id));return `<article data-player-id="${esc(p.id)}" style="order:${i}" class="player ${p.score===high&&high>0?'leader':''} ${data.roundActive?'preview':''}${effects}${active?' video-active':''}">${frozenFx(p.id,held)}${fx(p,active?.effect)}${active?'<span class="video-trim" aria-hidden="true"></span>':''}<em>${i===0?'♛':i+1}</em><strong>${esc(p.name)}<span class="effect-tags">${badges}</span>${p.score===high&&high>0?'<small class="leader-label">LEADER</small>':''}</strong><i><u style="width:${Math.min(100,p.score/data.target*100)}%"></u></i><b>${Number(p.score)||0}${data.roundActive?`<small><span>${Number(p.banked)||0}</span> <mark>+${Number(p.roundPoints)||0}</mark></small>`:''}</b></article>`}).join('')}</div><footer>${data.roundActive?'Projected totals if everyone stops now':`${Number(data.completedRounds)||0} rounds complete · ${players.length} players`}</footer>`;
+    updateGameBoard(markup);
     for(const video of board.querySelectorAll('.fx-video[data-effect-key]'))ensurePlayback(video);
     if(uniqueLeaderId)previousLeaderId=uniqueLeaderId;
     previousDoubled=new Map(players.map(p=>[p.id,Boolean(p.doubled)]));
