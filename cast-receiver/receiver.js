@@ -1,7 +1,7 @@
 (function(){
   const winnerStyles=document.createElement('link');winnerStyles.rel='stylesheet';winnerStyles.href='winner.css?v=16';document.head.appendChild(winnerStyles);
   const NAMESPACE='urn:x-cast:com.sevenup.scoreboard';
-  const RECEIVER_BUILD=98;
+  const RECEIVER_BUILD=99;
   const context=cast.framework.CastReceiverContext.getInstance();
   const receiverStartedAt=new Date().toISOString();
   const idle=document.querySelector('#idle'),board=document.querySelector('#scoreboard');
