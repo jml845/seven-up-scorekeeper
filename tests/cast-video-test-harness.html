@@ -6,15 +6,17 @@ window.cast={framework:{CastReceiverContext:{getInstance:()=>({addCustomMessageL
 </script><script src="video-test.js"></script><script src="receiver.js"></script><script>
 let seq=0;function score(n){sendCast({senderId:'test',data:{type:'STATE',seq:++seq,scoreboard:{gameId:'g',status:'active',round:1,target:200,players:[{id:'p1',name:'Latest',score:n}]}}})}function command(action){sendCast({senderId:'test',data:{type:'VIDEO_TEST',action}})}function expect(ok,msg){if(!ok)failures.push(msg)}
 // All effect variants must use the safe video path inside a real rounded card.
-const card=document.createElement('article');card.className='player video-active double-pulse';card.innerHTML='<span class="player-fx has-video"></span><strong>Foreground score</strong>';document.body.appendChild(card);
+const card=document.createElement('article');card.className='player video-active double-pulse';card.innerHTML='<span class="player-fx has-video"></span><span class="video-trim" aria-hidden="true"></span><strong>Foreground score</strong>';document.body.appendChild(card);
 const holder=card.firstElementChild;
 for(const effect of ['bust','flip7','freeze','fire','x2','electric','divide','lucky13']){
  const v=document.createElement('video');v.className='fx-video fx-'+effect+'-video';holder.appendChild(v);
  expect(getComputedStyle(v).visibility==='hidden',effect+' stays hidden before reveal');v.classList.add('ready');const css=getComputedStyle(v);
- expect(css.mixBlendMode==='normal'&&css.filter==='none'&&css.transform==='none'&&css.clipPath==='none'&&css.opacity==='1'&&css.visibility==='visible',effect+' safe visible surface');v.remove();
+ expect(css.mixBlendMode==='normal'&&css.filter==='none'&&css.transform==='none'&&css.clipPath==='none'&&css.opacity==='1'&&css.visibility==='visible'&&css.borderTopLeftRadius==='0px',effect+' safe visible surface');v.remove();
 }
-expect(getComputedStyle(card).overflow==='hidden'&&parseFloat(getComputedStyle(card).borderTopLeftRadius)>0,'rounded card clipping preserved');
+expect(getComputedStyle(card).overflow==='visible'&&parseFloat(getComputedStyle(card).borderTopLeftRadius)>0,'rounded card remains without clipping');
 expect(getComputedStyle(card).animationName==='none'&&getComputedStyle(card).transform==='none','no animated ancestor transform');
+expect(getComputedStyle(holder).overflow==='visible'&&getComputedStyle(holder).borderTopLeftRadius==='0px','video parent is unclipped');
+expect(Number(getComputedStyle(card.querySelector('.video-trim')).zIndex)>Number(getComputedStyle(holder).zIndex),'corner covers above video');
 expect(getComputedStyle(holder).contain==='none'&&getComputedStyle(holder).filter==='none','no contained video surface');
 expect(Number(getComputedStyle(card.lastElementChild).zIndex)>Number(getComputedStyle(holder).zIndex),'score remains in front');card.remove();
 score(10);command('start');command('start');setTimeout(()=>score(44),40);

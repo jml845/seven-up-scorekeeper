@@ -1,0 +1,7 @@
+# Receiver 103: unclipped video, foreground corner trim
+
+Jeff9715 reports receiver102 still black during video, then poster displays. Blending/filter/transform removal did not resolve it. Jeff9717 authorizes trying unclipped video while retaining rounded game-card appearance. Clipping remains a hypothesis, not an established device defect.
+
+Active cards and video holders now overflow visible. Hardware video border-radius is zero; no mask, clip-path, filter or transform added. Foreground corner covers (four radial backgrounds) paint the outside corners; a separate rounded border sits above video. Existing scores/badges stay above video; inactive cards and ending posters retain existing clipping/styles. Source assets, readiness, timing, queue and retry behavior unchanged. Blending remains off. Diagnostic Styled stage uses the same corrected active-card/trim classes.
+
+Validated computed surface styles across all8 effects, unclipped parent, trim/score layering, latest-score restoration, bounded diagnostic completion/cancel/rejection. Existing animation queue, missing-frame progress fallback, primer/stale callback/recovery tests pass. Static poster stand-ins in browser preview confirm corner appearance/readability, not hardware video motion. Physical Samsung playback remains unverified. Sender stays93; stop/reconnect and confirm receiver103; test normal game Bust and Freeze/FlipSeven. If still black, run diagnostic again to separate now-unclipped styling from production hidden-to-ready lifecycle.

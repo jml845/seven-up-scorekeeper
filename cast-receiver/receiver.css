@@ -154,3 +154,17 @@ html,body,#receiver{width:100%;height:100%;margin:0;overflow:hidden;background:r
 .player-fx.has-video{contain:none;transform:none;filter:none;mix-blend-mode:normal}
 .player-fx.has-video .fx-video{mix-blend-mode:normal;filter:none;transform:none;clip-path:none;opacity:0;visibility:hidden;background:#000;border-radius:inherit}
 .player-fx.has-video .fx-video.ready{mix-blend-mode:normal;filter:none;transform:none;clip-path:none;opacity:1;visibility:visible}
+
+/* Receiver 103: video is rectangular and never overflow/radius-clipped.
+   Rounded corners are foreground artwork, not a mask on a hardware surface. */
+.player.video-active{overflow:visible}
+.player-fx.has-video{overflow:visible;border-radius:0}
+.player-fx.has-video .fx-video{border-radius:0}
+.player.video-active>.video-trim{position:absolute;inset:-1px;z-index:3;pointer-events:none;border-color:inherit;border-radius:0;
+ background:radial-gradient(circle at 100% 100%,transparent calc(.8vw - 1px),var(--bg) .8vw) top left,
+ radial-gradient(circle at 0 100%,transparent calc(.8vw - 1px),var(--bg) .8vw) top right,
+ radial-gradient(circle at 100% 0,transparent calc(.8vw - 1px),var(--bg) .8vw) bottom left,
+ radial-gradient(circle at 0 0,transparent calc(.8vw - 1px),var(--bg) .8vw) bottom right;
+ background-size:.8vw .8vw;background-repeat:no-repeat}
+
+.player.video-active>.video-trim::after{content:"";position:absolute;inset:0;border:1px solid;border-color:inherit;border-radius:.8vw;pointer-events:none}

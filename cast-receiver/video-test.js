@@ -39,7 +39,7 @@ window.createCastVideoTest = ({report,done}) => {
 #castVideoTest .player{position:relative;width:100%;height:18vh;margin:0;background:#142537;border-radius:1vw}
 #castVideoTest.plain .player,#castVideoTest.plain .player-fx{contain:none!important;transform:none!important;filter:none!important;mix-blend-mode:normal!important;overflow:visible!important}
 #castVideoTest.plain video{opacity:1!important;visibility:visible!important;clip-path:none!important;transform:none!important;filter:none!important;mix-blend-mode:normal!important;background:black!important}
-</style><h1></h1><p></p><article class="player"><span class="player-fx has-effect has-video fx-stage-bust"></span></article>`;
+</style><h1></h1><p></p><article class="player video-active"><span class="player-fx has-effect has-video fx-stage-bust"></span><span class="video-trim" aria-hidden="true"></span></article>`;
     document.body.appendChild(root);emit('started');stage(0,token);return true;
   }
   return {start,stop,get running(){return running},get status(){return {running,phase}}};
