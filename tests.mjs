@@ -98,14 +98,14 @@ assert.match(receiver,/bust:\{file:'bust-v92\.mp4',type:'video\/mp4',poster:'bus
 assert.match(receiver,/flip7:\{file:'flip7-v83\.mp4',type:'video\/mp4'/,'Flip 7 must use Chromecast-native H.264 MP4');
 assert.doesNotMatch(receiver,/type:'video\/webm'/,'Cast effects must not use the unreliable WebM hardware path');
 assert.doesNotMatch(receiver,/warmVideoSource|decoderWarmups|data-decoder-warm/,'Effect playback must not use the ineffective hidden warm-up implementation');
-assert.match(receiver,/if\(primerState!==['"]ready['"]\)return/,'The first real effect must remain queued until the visible primer completes');
+assert.match(receiver,/if\(primerState!=='ready'&&primerState!=='failed'\)return/,'Real effects must wait for the bounded primer, but primer failure must not permanently block them');
 assert.match(receiver,/primerVideo\.className='decoder-primer'/,'The cold hardware playback must be consumed by a dedicated primer element');
 assert.match(receiverCss,/\.decoder-primer\{[^}]*width:2px;height:2px;[^}]*z-index:2147483647/,'The primer must be a genuinely composited visible 2px surface');
 assert.doesNotMatch(receiverCss,/\.decoder-primer\{[^}]*(opacity|visibility|clip-path|transform)/,'The primer must not use CSS that lets Chromecast skip composition');
-assert.match(receiver,/primerVideo\.addEventListener\('ended'.*finishPrimer/,'The real effects must wait for the sacrificial playback to finish completely');
+assert.match(receiver,/video\.addEventListener\('ended'.*finishPrimer/,'The real effects must wait for the sacrificial playback to finish completely');
 assert.match(receiver,/if\(data\.gameId!==lastGameId\).*armPrimer\(data\.gameId\)/,'Each new game must arm its own just-in-time primer');
 assert.match(receiver,/if\(primerState==='armed'&&effectQueue\.length\)\{startPrimer\(4\);return\}/,'The primer must start only when the game requests its first video effect');
-assert.match(receiver,/setTimeout\(\(\)=>startPrimer\(2\),0\)/,'A fast primer with insufficient frames must retry once at 2x speed');
+assert.match(receiver,/generation===primerGeneration&&primerState==='retrying'\)startPrimer\(1\)/,'A failed fast primer must retry once at normal speed with generation-safe callbacks');
 assert.doesNotMatch(receiver,/context\.start\(\);\s*startPrimer\(\)/,'The primer must not run too early at Cast-session startup');
 assert.match(receiver,/function ensurePlayback\(video\).*video\.play\(\)/,'Real effects must preserve build 93 per-animation playback');
 assert.match(receiver,/REVEAL_AFTER_FRAMES=3/,'The real effect surface must remain hidden until multiple frames are presented');
