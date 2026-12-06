@@ -1,7 +1,7 @@
 (function(){
   const winnerStyles=document.createElement('link');winnerStyles.rel='stylesheet';winnerStyles.href='winner.css?v=16';document.head.appendChild(winnerStyles);
   const NAMESPACE='urn:x-cast:com.sevenup.scoreboard';
-  const RECEIVER_BUILD=104;
+  const RECEIVER_BUILD=105;
   const context=cast.framework.CastReceiverContext.getInstance();
   const receiverStartedAt=new Date().toISOString();
   const idle=document.querySelector('#idle'),board=document.querySelector('#scoreboard');
@@ -13,12 +13,12 @@
   const MAX_ACTIVE_EFFECTS=1,START_TIMEOUT_MS=4500,STALL_GRACE_MS=1400,MAX_PLAYBACK_RETRIES=1,REVEAL_AFTER_SECONDS=.12,REVEAL_AFTER_FRAMES=3;
   const fx=(p,activeEffect)=>{const key=activeEffect?`${p.id}:${activeEffect}`:'';return `<span class="player-fx${activeEffect?` has-effect has-video fx-stage-${activeEffect}`:''}" aria-hidden="true">${activeEffect?vfxVideo(activeEffect,key):''}</span>`};
   const frozenFx=(playerId,effect)=>{if(!effect)return '';const asset=VFX[effect];return `<span class="player-fx effect-frozen fx-${effect}-frozen${effect==='x2'?' x2-frozen':''}" data-held-effect-key="${esc(`${playerId}:${effect}`)}" aria-hidden="true"><img class="fx-poster fx-${effect}-poster" src="assets/${asset.poster}?v=97" alt="">${effect==='x2'?'<span>×2</span>':''}</span>`};
-  const warmedPosters=new Set();
-  function warmPoster(name){const asset=VFX[name];if(!asset||warmedPosters.has(name))return;warmedPosters.add(name);const image=new Image();image.decoding='async';image.src=`assets/${asset.poster}?v=97`}
+  const warmedPosters=new Map();
+  function warmPoster(name,key=name){const asset=VFX[name];if(!asset||warmedPosters.has(key))return;const image=new Image();warmedPosters.set(key,image);image.decoding='async';image.src=`assets/${asset.poster}?v=97`;image.decode?.().catch(()=>{})}
   let lastGameId=null,lastRound=null,previousLeaderId=null,previousDoubled=new Map(),effectState=new Map(),playbackRetries=new Map(),effectQueue=[],activeEffectKeys=new Set(),heldEffects=new Map(),lastData=null,decoderLimit=MAX_ACTIVE_EFFECTS,primerState='waiting-game',primerFrames=0,primerTimer=null,primerVideo=null,primerGameId=null,primerAttempt=0,primerGeneration=0,primerRetryTimer=null;
   const playerKey=key=>key.slice(0,key.lastIndexOf(':'));
   function discardVideo(key){for(const video of board.querySelectorAll('.fx-video[data-effect-key]'))if(!key||video.dataset.effectKey===key){video._retired=true;clearTimeout(video._startTimer);clearTimeout(video._stallTimer);clearTimeout(video._frameTimer);clearTimeout(video._progressTimer);if(video._frameRequest&&video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(video._frameRequest);if(video._canvasPump)cancelAnimationFrame(video._canvasPump);video.pause();video.remove()}}
-  function clearEffects(){discardVideo();effectQueue=[];activeEffectKeys.clear();heldEffects.clear();effectState=new Map();playbackRetries.clear();decoderLimit=MAX_ACTIVE_EFFECTS}
+  function clearEffects(){discardVideo();warmedPosters.clear();effectQueue=[];activeEffectKeys.clear();heldEffects.clear();effectState=new Map();playbackRetries.clear();decoderLimit=MAX_ACTIVE_EFFECTS}
   function takeQueued(excludedPlayers=new Set()){const index=effectQueue.findIndex(key=>!excludedPlayers.has(playerKey(key)));if(index<0)return null;return effectQueue.splice(index,1)[0]}
   function fillEffectSlots(){
     if(primerState==='armed'&&effectQueue.length){startPrimer(4);return}
@@ -26,7 +26,7 @@
     const occupiedPlayers=new Set([...activeEffectKeys].map(playerKey));
     while(activeEffectKeys.size<decoderLimit){const key=takeQueued(occupiedPlayers);if(!key)break;activeEffectKeys.add(key);occupiedPlayers.add(playerKey(key));effectState.set(key,'playing')}
   }
-  function ensurePlayback(video){if(!video||video.dataset.held==='1')return;const key=video.dataset.effectKey||'',effect=key.slice(key.lastIndexOf(':')+1);warmPoster(effect);if(!video._startTimer)video._startTimer=setTimeout(()=>{if(!video.classList.contains('ready'))playbackFailed(video,'startup_timeout')},START_TIMEOUT_MS);if(video.paused){const started=video.play();if(started?.catch)started.catch(error=>playbackFailed(video,'play_rejected',error))}}
+  function ensurePlayback(video){if(!video||video.dataset.held==='1')return;const key=video.dataset.effectKey||'',effect=key.slice(key.lastIndexOf(':')+1);warmPoster(effect,key);if(!video._startTimer)video._startTimer=setTimeout(()=>{if(!video.classList.contains('ready'))playbackFailed(video,'startup_timeout')},START_TIMEOUT_MS);if(video.paused){const started=video.play();if(started?.catch)started.catch(error=>playbackFailed(video,'play_rejected',error))}}
   function revealVideo(video){if(!video?.isConnected||video.classList.contains('ready')||video.currentTime<REVEAL_AFTER_SECONDS)return false;clearTimeout(video._startTimer);clearTimeout(video._frameTimer);clearTimeout(video._progressTimer);video._startTimer=null;video.classList.add('ready');video.closest('.player-fx')?.classList.add('video-ready');return true}
   function revealFromProgress(video){
     if(!video?.isConnected||video._retired||video.classList.contains('ready')||!video._sawPlaying||video.paused||video.ended||(video._decodedFrames||0)!==0||video.readyState<2||!(video.videoWidth>0&&video.videoHeight>0))return false;
@@ -54,7 +54,9 @@
   // its surface even if the same video node is immediately reinserted.
   function updateGameBoard(markup){
     const template=document.createElement('template');template.innerHTML=markup;
-    const next=template.content,container=board.querySelector(':scope > .players');
+    const next=template.content;
+    for(const holder of next.querySelectorAll('[data-held-effect-key]')){const key=holder.dataset.heldEffectKey,effect=key.slice(key.lastIndexOf(':')+1),image=warmedPosters.get(key),placeholder=holder.querySelector('img');if(image&&placeholder){image.className=placeholder.className;image.alt='';placeholder.replaceWith(image)}}
+    const container=board.querySelector(':scope > .players');
     if(!container){board.replaceChildren(next);return}
     for(const tag of ['header','footer'])board.querySelector(`:scope > ${tag}`)?.replaceWith(next.querySelector(tag));
     const incoming=next.querySelector('.players'),ids=new Set([...incoming.children].map(card=>card.dataset.playerId));
@@ -81,7 +83,7 @@
       const stats=data.stats||[];board.className=`scoreboard stats-screen${stats.length>10?' dense-stats':''}`;board.innerHTML=`<header><div><span>ALL-TIME</span><h1>FlipCast stats</h1></div><div class="round"><b>${Number(data.totalGames)||0}</b><small>games tracked</small></div></header><div class="cast-stats">${stats.map((p,i)=>`<article class="cast-stat-row"><em>${i+1}</em><strong>${esc(p.name)}<small>${Number(p.games)||0} games · ${Math.round((Number(p.winPct)||0)*100)}% wins${p.avgPlace?` · avg place ${Number(p.avgPlace).toFixed(1)}`:''}</small></strong><b>${Number(p.wins)||0}<small>wins</small></b></article>`).join('')||'<p>No completed games yet.</p>'}</div><footer>All-time player leaderboard</footer>`;return;
     }
     if(!data?.players?.length)return;
-    if(data.gameId!==lastGameId){lastGameId=data.gameId;lastRound=Number(data.round)||1;previousLeaderId=null;previousDoubled=new Map();clearEffects();armPrimer(data.gameId)}
+    if(data.gameId!==lastGameId){lastGameId=data.gameId;lastRound=Number(data.round)||1;previousLeaderId=null;previousDoubled=new Map();clearEffects();armPrimer(data.gameId);if(data.status!=='winner')startPrimer(4)}
     else if((Number(data.round)||1)!==lastRound){lastRound=Number(data.round)||1;clearEffects()}
     const players=[...data.players].sort((a,b)=>b.score-a.score),cols=players.length>=6?2:1,rows=Math.ceil(players.length/cols),high=Math.max(...players.map(p=>p.score));
     const uniqueLeaderId=players.length&&(players.length===1||players[0].score>players[1].score)?players[0].id:null;
@@ -97,6 +99,7 @@
     board.style.setProperty('--cols',cols);board.style.setProperty('--rows',rows);
     const activeEffects=players.flatMap(p=>videoEffects(p).map(effect=>[p,effect])),activeKeys=new Set(activeEffects.map(([p,effect])=>`${p.id}:${effect}`));
     for(const key of effectState.keys())if(!activeKeys.has(key)){effectState.delete(key);playbackRetries.delete(key);effectQueue=effectQueue.filter(item=>item!==key);activeEffectKeys.delete(key);if(heldEffects.get(playerKey(key))===key.slice(key.lastIndexOf(':')+1))heldEffects.delete(playerKey(key));discardVideo(key)}
+    for(const [p,effect] of activeEffects)warmPoster(effect,`${p.id}:${effect}`);
     for(const [p,effect] of activeEffects.sort((a,b)=>videoPriority.indexOf(a[1])-videoPriority.indexOf(b[1])||b[0].score-a[0].score)){const key=`${p.id}:${effect}`;if(!effectState.has(key)){effectState.set(key,'queued');effectQueue.push(key)}}
     fillEffectSlots();
     const activeEffectById=new Map();

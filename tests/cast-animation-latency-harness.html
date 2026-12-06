@@ -1,0 +1,17 @@
+<!doctype html><html><head><base href="../cast-receiver/"><link rel="stylesheet" href="receiver.css"></head><body>
+<main><section id="idle" class="idle"></section><section id="scoreboard" class="scoreboard hidden"></section></main>
+<script>
+const seen=[];let premature=0;
+HTMLVideoElement.prototype.requestVideoFrameCallback=function(callback){const video=this;video._testFrames=(video._testFrames||0)+1;Object.defineProperty(video,'currentTime',{configurable:true,value:video._testFrames*.05});return setTimeout(()=>callback(performance.now(),{presentedFrames:video._testFrames}),8)};
+HTMLVideoElement.prototype.cancelVideoFrameCallback=function(id){clearTimeout(id)};
+HTMLMediaElement.prototype.play=function(){if(this.classList.contains('decoder-primer')){setTimeout(()=>this.dispatchEvent(new Event('playing')),2);setTimeout(()=>this.dispatchEvent(new Event('ended')),80);return Promise.resolve()}if(!seen.includes(this.dataset.effectKey))seen.push(this.dataset.effectKey);setTimeout(()=>{this.dispatchEvent(new Event('playing'));if(this.classList.contains('ready'))premature++},5);setTimeout(()=>this.dispatchEvent(new Event('ended')),30);return Promise.resolve()};
+window.cast={framework:{CastReceiverContext:{getInstance:()=>({addCustomMessageListener:(namespace,listener)=>window.sendCast=listener,start:()=>{}})}}};
+</script><script src="receiver.js"></script><script>
+let primers=0;const decoded=[];const play=HTMLMediaElement.prototype.play;
+HTMLMediaElement.prototype.play=function(){if(this.classList.contains('decoder-primer'))primers++;return play.call(this)};
+HTMLImageElement.prototype.decode=function(){decoded.push(this);return Promise.resolve()};
+const data={gameId:'latency',status:'active',target:200,round:1,roundActive:true,players:[{id:'p1',name:'One',score:10},{id:'p2',name:'Two',score:20}]};
+let early=false;sendCast({data});
+setTimeout(()=>{early=primers===1&&!document.querySelector('.decoder-primer,.fx-video');data.players.forEach(p=>p.busted=true);sendCast({data})},110);
+setTimeout(()=>{const images=[...document.querySelectorAll('[data-held-effect-key] img')];document.body.dataset.latency=JSON.stringify({early,primers,posters:images.length,distinct:images[0]!==images[1],predecoded:images.length===2&&images.every(image=>decoded.includes(image)),videos:document.querySelectorAll('.fx-video').length})},600);
+</script></body></html>
