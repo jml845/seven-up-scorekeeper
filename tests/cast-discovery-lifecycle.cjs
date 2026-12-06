@@ -48,7 +48,7 @@ console.log('Cast discovery lifecycle passed: cold/delayed devices, late SDK, bo
 const app=readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
 const help=app.slice(app.indexOf('function castDiagnosticRows()'),app.indexOf('function openCastHelp()'));
 let diagnostic={apiAvailable:true,apiReady:false,devicesAvailable:false};
-const helpSandbox={window:{sevenUpCast:{getDiagnostics:()=>diagnostic}},castHelpStatus:{textContent:''},castDiagnostics:{replaceChildren:()=>{}},document:{createElement:()=>({append:()=>{}})}};
+const helpSandbox={window:{sevenUpCast:{getDiagnostics:()=>diagnostic}},castChooserBtn:{},castHelpStatus:{textContent:''},castDiagnostics:{replaceChildren:()=>{}},document:{createElement:()=>({append:()=>{}})}};
 vm.runInNewContext(help,helpSandbox);helpSandbox.renderCastHelp();
 assert.equal(helpSandbox.castDiagnosticRows()[1][1],'Initializing');assert.equal(helpSandbox.castHelpStatus.textContent,'Google Cast is not ready yet.');
 diagnostic={apiAvailable:true,apiReady:true,devicesAvailable:false};helpSandbox.renderCastHelp();assert.match(helpSandbox.castHelpStatus.textContent,/No TVs found/);

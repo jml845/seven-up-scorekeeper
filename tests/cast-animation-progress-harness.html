@@ -1,0 +1,37 @@
+<!doctype html><html><head><meta charset="utf-8"><base href="../cast-receiver/"></head><body><section id="idle"></section><section id="scoreboard"></section><script>
+const received=[],failures=[];let mode='progress',activeMax=0,plays=0,reveals=0,progressEvents=0;
+HTMLVideoElement.prototype.requestVideoFrameCallback=function(){return 1}; // API exists, never delivers frames.
+HTMLVideoElement.prototype.cancelVideoFrameCallback=()=>{};
+HTMLMediaElement.prototype.pause=function(){this._paused=true};
+HTMLMediaElement.prototype.play=function(){
+ const v=this;v._paused=false;let clock=mode==='fixed-clock'?2:0;
+ for(const [key,get] of Object.entries({currentTime:()=>clock,paused:()=>v._paused,readyState:()=>4,videoWidth:()=>640,videoHeight:()=>240,ended:()=>false}))Object.defineProperty(v,key,{configurable:true,get});
+ activeMax=Math.max(activeMax,document.querySelectorAll('.decoder-primer,.fx-video').length);
+ const primer=v.classList.contains('decoder-primer');if(!primer)plays++;
+ if(mode!=='no-playing'||primer)setTimeout(()=>v.dispatchEvent(new Event('playing')),1);
+ if(primer||mode==='progress'){
+  for(let i=1;i<=4;i++)setTimeout(()=>{if(!v.isConnected)return;clock=i*.25;v.dispatchEvent(new Event('timeupdate'));if(!primer&&v.classList.contains('ready'))reveals++},i*200);
+  setTimeout(()=>{if(v.isConnected)v.dispatchEvent(new Event('ended'))},900);
+ }
+ return Promise.resolve();
+};
+window.cast={framework:{CastReceiverContext:{getInstance:()=>({addCustomMessageListener:(n,f)=>window.sendCast=f,sendCustomMessage:(n,s,d)=>received.push(d),start:()=>{}})}}};
+</script><script src="../cast-receiver/receiver.js"></script><script>
+function send(id,two=false){sendCast({senderId:'test',data:{gameId:id,status:'active',round:1,target:200,players:[{id:'p1',name:'Progress',score:10,busted:true,doubled:two}]}})}
+const expect=(ok,msg)=>{if(!ok)failures.push(msg)};
+send('progress',true);
+setTimeout(()=>{expect(!document.querySelector('.fx-video.ready'),'no early/timer-only reveal')},1300);
+setTimeout(()=>{
+ expect(received.some(d=>d.type==='DECODER'&&d.decoderState==='ready'&&d.decoderFrames===0),'completed probe with missing callbacks recovers honestly');
+ expect(received.some(d=>d.event==='frame_callback_fallback'&&d.phase==='primer'),'probe fallback evidence logged');
+ expect(received.some(d=>d.event==='frame_callback_fallback'&&d.phase==='effect'),'effect progress fallback evidence logged');
+ expect(reveals>=2&&plays===2,'both effects visibly reveal without frame callbacks');expect(activeMax===1,'single decoder remains');expect(document.querySelector('[data-held-effect-key="p1:x2"]'),'held final remains');
+ progressEvents=received.filter(d=>d.event==='frame_callback_fallback'&&d.phase==='effect').length;mode='fixed-clock';plays=0;send('fixed-clock');
+},3100);
+setTimeout(()=>{
+ expect(plays===2,'frozen media clock bounded to two attempts');expect(received.filter(d=>d.event==='frame_callback_fallback'&&d.phase==='effect').length===progressEvents,'fixed-clock never qualifies as advancing playback');
+ expect(!document.querySelector('.fx-video.ready'),'loaded and playing event with fixed media clock never reveals');
+ mode='no-playing';plays=0;send('no-playing');
+},13200);
+setTimeout(()=>{expect(plays===2,'absent playing bounded to two attempts');expect(!document.querySelector('.fx-video.ready'),'no reveal without playing');expect(received.filter(d=>d.event==='frame_callback_fallback'&&d.phase==='effect').length===progressEvents,'no fallback without playing');expect(activeMax===1,'single decoder under failure');document.body.dataset.progress=failures.length?failures.join('|'):'passed'},23300);
+</script></body></html>

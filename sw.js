@@ -1,5 +1,5 @@
-const CACHE = 'flipcast-v91';
-const FILES = ['./','index.html','privacy.html?v=91','update.html?v=91','styles.css?v=91','ui-enhancements.css?v=91','analytics.js?v=91','app.js?v=91','rules.js?v=91','cast-config.js?v=91','cast-sender.js?v=91','manifest.webmanifest?v=91','icon-192.png?v=91','icon-512.png?v=91','icon-maskable-512.png?v=91','assets/fire-v3.webp','assets/frost-v3.webp','assets/electric-v3a.webp','assets/electric-v3b.webp'];
+const CACHE = 'flipcast-v92';
+const FILES = ['./','index.html','privacy.html?v=92','update.html?v=92','styles.css?v=92','ui-enhancements.css?v=92','analytics.js?v=92','app.js?v=92','rules.js?v=92','cast-config.js?v=92','cast-sender.js?v=92','manifest.webmanifest?v=92','icon-192.png?v=92','icon-512.png?v=92','icon-maskable-512.png?v=92','assets/fire-v3.webp','assets/frost-v3.webp','assets/electric-v3a.webp','assets/electric-v3b.webp'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('message', event => {

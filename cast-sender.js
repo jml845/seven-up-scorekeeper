@@ -1,6 +1,6 @@
 (function () {
   const NAMESPACE = 'urn:x-cast:com.sevenup.scoreboard';
-  const SENDER_BUILD = 91;
+  const SENDER_BUILD = 92;
   const ACK_TIMEOUT_MS = 700;
   const MAX_SEND_ATTEMPTS = 5;
   const HEARTBEAT_INTERVAL_MS = 10000;
@@ -9,6 +9,20 @@
   const MAX_FLIGHT_EVENTS = 250;
   const documentId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const loadedAt = new Date().toISOString();
+  const loadedClock = Date.now();
+  let foregroundStartedAt = document.visibilityState === 'visible' ? loadedClock : null;
+  let foregroundTotalMs = 0;
+  let firstDevicesAt = null;
+  let chooserPending = false;
+  function launchContext() {
+    const modes = ['fullscreen', 'standalone', 'minimal-ui', 'browser'];
+    const displayMode = modes.find(mode => window.matchMedia?.(`(display-mode: ${mode})`).matches) || 'unknown';
+    return {displayMode, androidAppReferrer: String(document.referrer || '').startsWith('android-app://')};
+  }
+  function discoveryTiming() {
+    const visibleForMs = foregroundStartedAt === null ? 0 : Math.max(0, Date.now() - foregroundStartedAt);
+    return {elapsedSinceLoadMs: Math.max(0, Date.now() - loadedClock), visibleForMs, totalVisibleMs: foregroundTotalMs + visibleForMs, firstDevicesAt};
+  }
   let apiCallbackAt = null;
   let contextReadyAt = null;
   let reconcileTimer = null;
@@ -82,6 +96,7 @@
 
   function setAvailable(value) {
     devicesAvailable = Boolean(value);
+    if (devicesAvailable && firstDevicesAt === null) firstDevicesAt = new Date().toISOString();
     document.documentElement.classList.toggle('cast-available', devicesAvailable);
     publishStatus();
   }
@@ -182,7 +197,13 @@
       recordFlight('heartbeat_pong', {seq:Number(message.seq) || 0, receiverBuild:Number(message.receiverBuild) || null, receiverEvent:message.lastReceiverEvent || null});
       publishStatus();
     } else if (message.type === 'RECEIVER_EVENT') {
-      recordFlight('receiver_event', {event:message.event || '', senderId:message.senderId || '', reason:message.reason || ''});
+      const media = {};
+      if (message.event === 'media_failure' || message.event === 'frame_callback_fallback') {
+        for (const key of ['phase','evidence','source','errorName','mediaErrorMessage']) if (message[key] != null) media[key] = String(message[key]).slice(0,160);
+        for (const key of ['attempt','mediaErrorCode','readyState','networkState','currentTime','videoWidth','videoHeight','decodedFrames']) if (Number.isFinite(message[key])) media[key] = message[key];
+        for (const key of ['paused','ended']) if (typeof message[key] === 'boolean') media[key] = message[key];
+      }
+      recordFlight('receiver_event', {event:message.event || '', senderId:message.senderId || '', reason:message.reason || '', ...media});
       publishStatus();
     } else if (message.type === 'DECODER') {
       publishStatus();
@@ -277,6 +298,34 @@
     return true;
   }
 
+  function openChooser(event) {
+    // Keep the SDK call in the original user activation; never await or auto-open.
+    if (event?.type !== 'click' || event.isTrusted !== true || navigator.userActivation?.isActive === false) return false;
+    if (chooserPending) return false;
+    initializeCast(window.chrome?.cast?.isAvailable === true, 'chooser_click');
+    if (!ready || !castContext?.requestSession) {
+      recordFlight('cast_chooser_unavailable');
+      notify('Google Cast is not ready yet. Try again once it is ready.');
+      return false;
+    }
+    chooserPending = true;
+    recordFlight('cast_chooser_requested', {...launchContext(), ...discoveryTiming()});
+    publishStatus();
+    const finish = (outcome, error) => {
+      chooserPending = false;
+      const code = String(error?.code || error || '').slice(0, 120);
+      recordFlight('cast_chooser_result', {outcome:code === 'cancel' ? 'canceled' : outcome, code});
+      if (code === 'cancel') notify('TV selection canceled.');
+      else if (outcome === 'failed') notify('Could not open or connect through the Cast chooser. Export the log if this continues.');
+      publishStatus();
+    };
+    try {
+      const request = castContext.requestSession();
+      Promise.resolve(request).then(() => finish('completed'), error => finish('failed', error));
+    } catch (error) { finish('failed', error); }
+    return true;
+  }
+
   function stop() {
     stopRequestedAt = Date.now();
     recordFlight('stop_requested');
@@ -288,6 +337,7 @@
     return {
       senderBuild:SENDER_BUILD,
       documentId, loadedAt, apiCallbackAt, contextReadyAt,
+      ...launchContext(), ...discoveryTiming(), chooserPending,
       apiAvailable,
       apiReady:ready,
       devicesAvailable,
@@ -331,7 +381,7 @@
     publishStatus();
   }
 
-  window.sevenUpCast = {send, retry, stop, getDiagnostics, exportDiagnostics, clearDiagnostics, isReady:() => ready, hasDevices:() => devicesAvailable};
+  window.sevenUpCast = {send, retry, openChooser, stop, getDiagnostics, exportDiagnostics, clearDiagnostics, isReady:() => ready, hasDevices:() => devicesAvailable};
 
   function initializeCast(available = false, reason = 'startup') {
     if (available === true) apiAvailable = true;
@@ -376,7 +426,7 @@
         recordFlight('cast_context_initialized', {reason});
       }
       ready = true;
-      recordFlight('cast_state_snapshot', {reason, castState:castContext.getCastState()});
+      recordFlight('cast_state_snapshot', {reason, castState:castContext.getCastState(), ...launchContext(), ...discoveryTiming()});
       setAvailable(castContext.getCastState() !== cast.framework.CastState.NO_DEVICES_AVAILABLE);
       const session = castContext.getCurrentSession();
       if (session && connectedState(session.getSessionState?.())) attachSession(session);
@@ -407,6 +457,12 @@
     if (ready || attempts >= 40) clearInterval(initializationRetry);
   }, 500);
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (foregroundStartedAt === null) foregroundStartedAt = Date.now();
+    } else if (foregroundStartedAt !== null) {
+      foregroundTotalMs += Math.max(0, Date.now() - foregroundStartedAt);
+      foregroundStartedAt = null;
+    }
     recordFlight('visibility_changed', {visibility:document.visibilityState});
     if (document.visibilityState === 'visible' && window.chrome?.cast?.isAvailable === true) initializeCast(true, 'visible');
   });
@@ -431,5 +487,5 @@
     battery.addEventListener('levelchange', () => logBattery('battery_changed'));
     battery.addEventListener('chargingchange', () => logBattery('battery_changed'));
   }).catch(() => {});
-  recordFlight('sender_loaded', {userAgent:navigator.userAgent, platform:navigator.platform || 'unknown'});
+  recordFlight('sender_loaded', {...launchContext(), ...discoveryTiming(), userAgent:navigator.userAgent, platform:navigator.platform || 'unknown'});
 })();

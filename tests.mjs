@@ -54,7 +54,8 @@ assert.match(app,/window\.visualViewport\?\.height\|\|window\.innerHeight/,'mobi
 const sender=readFileSync(new URL('./cast-sender.js',import.meta.url),'utf8');
 assert.match(sender,/sevenup-cast-disconnected/,'Cast session endings must emit an anonymous lifecycle event');
 assert.match(index,/<google-cast-launcher id="castButton"/,'The framework-owned Cast launcher must control session chooser interactions');
-assert.doesNotMatch(sender,/requestSession\(/,'Sender code must not open the chooser outside the framework launcher user gesture');
+assert.match(sender,/function openChooser\(event\)/,'Fallback chooser must have its own explicit user-action boundary');
+assert.match(index,/id="castChooserBtn"[^>]*type="button"/,'Chooser action must not submit the help dialog');
 assert.match(sender,/autoJoinPolicy:chrome\.cast\.AutoJoinPolicy\.ORIGIN_SCOPED,\s*resumeSavedSession:true/,'Cast sessions must restore consistently across the FlipCast origin');
 assert.match(sender,/type:'HELLO'/,'Sender must wait for receiver readiness');
 assert.match(sender,/message\.type === 'READY'/,'Sender must recognize receiver readiness');
@@ -137,7 +138,7 @@ assert.match(receiver,/freeze:\{file:'freeze-v49\.mp4',type:'video\/mp4',poster:
 assert.match(receiver,/electric:\{file:'electric-v85\.mp4',type:'video\/mp4',poster:'electric-v85-poster\.png'/,'Electric must use and hold the approved full-frame Near Win video');
 assert.match(receiver,/divide:\{file:'divide-v91\.mp4',type:'video\/mp4',poster:'divide-v91-poster\.png'/,'Divide by 2 must use the approved tightly cropped Flow saber-cut video and its held label');
 assert.match(receiver,/divide:\{file:'divide-v91\.mp4',type:'video\/mp4',poster:'divide-v91-poster\.png',holdAt:5\.75\}/,'Divide by 2 must force its poster handoff without relying on an ended event');
-assert.match(receiver,/if\(video\.requestVideoFrameCallback\)video\._frameRequest=video\.requestVideoFrameCallback\(\(now,metadata\)=>waitForVisibleFrame\(video,metadata\)\);else video\._frameTimer=setTimeout\(\(\)=>revealVideo\(video\),220\)/,'Frame-capable Cast devices must reveal only after actual presented frames, with a timed fallback only for older devices');
+assert.match(receiver,/if\(video\.requestVideoFrameCallback\)video\._frameRequest=video\.requestVideoFrameCallback\(\(now,metadata\)=>waitForVisibleFrame\(video,metadata\)\);else video\._frameTimer=setTimeout\(\(\)=>revealVideo\(video\),220\)/,'Keep the normal frame-callback path and older-device fallback');
 assert.doesNotMatch(receiver,/video\._frameTimer=setTimeout\(\(\)=>revealVideo\(video\),220\);if\(video\.requestVideoFrameCallback\)/,'A timer must never reveal a hardware-video surface before its frame callback');
 assert.match(receiver,/lucky13:\{file:'lucky13-v86\.mp4',type:'video\/mp4',poster:'lucky13-v86-poster\.png'/,'Lucky 13 must use the approved subtle jewel-tone video');
 assert.match(receiver,/\['lucky13',p\.lucky13\],\['divide',p\.divided\]/,'Vengeance draft flags must enter the Cast effect queue');
@@ -153,3 +154,6 @@ assert.match(receiverCss,/fx-electric-video\.ready[^}]*clip-path:none/,'Near-win
 assert.doesNotMatch(receiverCss,/fx-electric-video\.ready[^}]*clip-path:polygon\(evenodd/,'Near-win must not reintroduce a compositor-cut center hole');
 assert.doesNotMatch(receiver,/fx-near-edge/,'Near-win must not regress to nearly invisible CSS streaks');
 console.log('All rules and statistics tests passed.');
+
+assert.match(receiver,/function revealFromProgress\(video\)/,'Missing frame callbacks need a guarded playback-progress fallback');
+assert.match(receiver,/video\.currentTime-video\._playingMediaTime<\.2/,'Loaded data or a timer alone must not reveal videos');
