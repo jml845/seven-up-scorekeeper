@@ -6,7 +6,7 @@ const source=readFileSync(require('node:path').join(__dirname,'../cast-sender.js
 function setup(sdkReady=true){
   let now=0,next=1,castState='NO_DEVICES_AVAILABLE',current=null,options=0,listenersAdded=0;
   const timers=new Map(), events={}, sdkEvents={}, connectionEvents={}, storage=new Map(), classes=new Set();
-  const target=()=>({addEventListener:(k,f)=>(events[k]??=[]).push(f),dispatchEvent:e=>(events[e.type]||[]).forEach(f=>f(e))});
+  const target=()=>({addEventListener:(k,f)=>(events[k]??=[]).push(f),dispatchEvent:e=>{(events[e.type]||[]).forEach(f=>f(e));return true}});
   const document={...target(),visibilityState:'visible',documentElement:{classList:{toggle:(k,v)=>v?classes.add(k):classes.delete(k),add:k=>classes.add(k),remove:k=>classes.delete(k)}}};
   const context={setOptions:()=>options++,addEventListener:(k,f)=>{(sdkEvents[k]??=[]).push(f);listenersAdded++},getCastState:()=>castState,getCurrentSession:()=>current};
   const sandbox={...target(),document,navigator:{onLine:true,platform:'test',userAgent:'test',connection:{addEventListener:(k,f)=>connectionEvents[k]=f}},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},CustomEvent:class{constructor(type,init){this.type=type;this.detail=init.detail}},Event:class{constructor(type){this.type=type}},setTimeout:(f,ms)=>{let id=next++;timers.set(id,{f,at:now+ms});return id},clearTimeout:id=>timers.delete(id),setInterval:(f,ms)=>{let id=next++;timers.set(id,{f,at:now+ms,ms});return id},clearInterval:id=>timers.delete(id),SEVEN_UP_CAST_APP_ID:'test',chrome:{cast:{isAvailable:sdkReady,AutoJoinPolicy:{ORIGIN_SCOPED:'origin'}}},cast:{framework:{CastContext:{getInstance:()=>context},CastContextEventType:{CAST_STATE_CHANGED:'cast',SESSION_STATE_CHANGED:'session'},CastState:{NO_DEVICES_AVAILABLE:'NO_DEVICES_AVAILABLE'},SessionState:{SESSION_STARTED:'started',SESSION_RESUMED:'resumed',SESSION_START_FAILED:'failed',SESSION_ENDED:'ended'}}}};
@@ -55,3 +55,19 @@ diagnostic={apiAvailable:true,apiReady:true,devicesAvailable:false};helpSandbox.
 diagnostic.devicesAvailable=true;helpSandbox.renderCastHelp();assert.match(helpSandbox.castHelpStatus.textContent,/TVs found/);
 diagnostic.receiverReady=true;helpSandbox.renderCastHelp();assert.equal(helpSandbox.castHelpStatus.textContent,'Connected to the TV.');
 console.log('Cast help readiness/status rendering passed.');
+
+// Terminal session states must not look like an in-progress connection.
+diagnostic.receiverReady=false;
+for(const sessionState of ['SESSION_ENDED','SESSION_START_FAILED']){diagnostic.sessionState=sessionState;helpSandbox.renderCastHelp();assert.match(helpSandbox.castHelpStatus.textContent,/TVs found/)}
+diagnostic.sessionState='SESSION_STARTING';helpSandbox.renderCastHelp();assert.equal(helpSandbox.castHelpStatus.textContent,'Connecting to the TV…');
+// Wire the actual app click handler to the actual sender and notice event: dispatchEvent
+// returns true in browsers, but that must not make a disconnected recheck look like reconnecting.
+const e=setup();e.s.__onGCastApiAvailable(true);
+const toasts=[];helpSandbox.window=e.s;helpSandbox.castRetryBtn={};helpSandbox.toast=message=>toasts.push(message);
+e.s.addEventListener('sevenup-cast-notice',event=>helpSandbox.toast(event.detail));
+vm.runInNewContext(app.split('\n').find(line=>line.startsWith('castRetryBtn.onclick=')),helpSandbox);
+helpSandbox.castRetryBtn.onclick();
+assert.equal(toasts.length,1);assert.match(toasts[0],/No TVs found yet/);assert.ok(!toasts.includes('Retrying the TV connection…'));
+assert.equal(e.s.sevenUpCast.retry(),false);
+e.current(session);helpSandbox.castRetryBtn.onclick();assert.equal(toasts.at(-1),'Retrying the TV connection…');
+console.log('Disconnected Retry notice integration and terminal session status passed.');

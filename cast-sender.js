@@ -266,7 +266,8 @@
     const session = currentSession();
     if (!session || !connectedState(session.getSessionState?.())) {
       initializeCast(window.chrome?.cast?.isAvailable === true, 'manual_recheck');
-      return notify(devicesAvailable ? 'TV availability checked. Choose a TV with the Cast button.' : ready ? 'TV availability checked. No TVs found yet; discovery is managed by Chrome.' : 'Google Cast is not ready yet. Check your connection and try again.');
+      notify(devicesAvailable ? 'TV availability checked. Choose a TV with the Cast button.' : ready ? 'TV availability checked. No TVs found yet; discovery is managed by Chrome.' : 'Google Cast is not ready yet. Check your connection and try again.');
+      return false;
     }
     if (pendingScoreboard) pendingScoreboard.attempts = 0;
     receiverReady = false;
