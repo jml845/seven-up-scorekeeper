@@ -12,6 +12,7 @@
   let apiCallbackAt = null;
   let contextReadyAt = null;
   let reconcileTimer = null;
+  let lastPendingInitialization = null;
   let ready = false;
   let apiAvailable = false;
   let devicesAvailable = false;
@@ -337,9 +338,13 @@
     const appId = window.SEVEN_UP_CAST_APP_ID;
     if (!apiAvailable || window.chrome?.cast?.isAvailable !== true || !appId || !window.cast?.framework) {
       ready = false;
-      recordFlight('cast_initialization_pending', {reason, apiAvailable, sdkAvailable:window.chrome?.cast?.isAvailable === true, frameworkAvailable:Boolean(window.cast?.framework)});
+      const pending = {apiAvailable, sdkAvailable:window.chrome?.cast?.isAvailable === true, frameworkAvailable:Boolean(window.cast?.framework), hasAppId:Boolean(appId)};
+      const pendingKey = JSON.stringify(pending);
+      if (pendingKey !== lastPendingInitialization) recordFlight('cast_initialization_pending', {reason, ...pending});
+      lastPendingInitialization = pendingKey;
       return setAvailable(false);
     }
+    lastPendingInitialization = null;
     try {
       castContext = cast.framework.CastContext.getInstance();
       if (!initialized) {
@@ -410,7 +415,7 @@
   window.addEventListener('pageshow', event => { recordFlight('page_show', {persisted:Boolean(event.persisted)}); scheduleReconcile('pageshow'); });
   window.addEventListener('pagehide', event => recordFlight('page_hide', {persisted:Boolean(event.persisted)}));
   window.addEventListener('freeze', () => recordFlight('page_freeze'));
-  window.addEventListener('resume', () => recordFlight('page_resume'));
+  document.addEventListener('resume', () => { recordFlight('page_resume'); scheduleReconcile('resume'); });
   document.addEventListener('click', event => {
     if (!event.target?.closest?.('#castButton')) return;
     const session = currentSession();

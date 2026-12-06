@@ -71,3 +71,19 @@ assert.equal(toasts.length,1);assert.match(toasts[0],/No TVs found yet/);assert.
 assert.equal(e.s.sevenUpCast.retry(),false);
 e.current(session);helpSandbox.castRetryBtn.onclick();assert.equal(toasts.at(-1),'Retrying the TV connection…');
 console.log('Disconnected Retry notice integration and terminal session status passed.');
+
+// Page lifecycle resume targets document; reconcile even when visibility is unchanged.
+const resumed=setup();resumed.s.__onGCastApiAvailable(true);resumed.state('NOT_CONNECTED');
+resumed.s.document.dispatchEvent(new resumed.s.Event('resume'));resumed.tick(100);
+assert.equal(resumed.s.sevenUpCast.hasDevices(),true);
+assert.ok(JSON.parse(resumed.s.sevenUpCast.exportDiagnostics()).events.some(row=>row.type==='cast_state_snapshot'&&row.reason==='resume'));
+// Repeated init polls and lifecycle retries must not flood the bounded flight recorder
+// while the pending condition is unchanged. Log a new tuple when app-ID presence changes.
+const pending=setup();pending.s.cast.framework=undefined;pending.tick(25000);
+for(let i=0;i<20;i++){pending.s.dispatchEvent(new pending.s.Event('online'));pending.tick(100)}
+let pendingRows=JSON.parse(pending.s.sevenUpCast.exportDiagnostics()).events.filter(row=>row.type==='cast_initialization_pending');
+assert.equal(pendingRows.length,1);assert.equal(pendingRows[0].hasAppId,true);
+pending.s.SEVEN_UP_CAST_APP_ID='';pending.s.document.dispatchEvent(new pending.s.Event('resume'));pending.tick(100);
+pendingRows=JSON.parse(pending.s.sevenUpCast.exportDiagnostics()).events.filter(row=>row.type==='cast_initialization_pending');
+assert.equal(pendingRows.length,2);assert.equal(pendingRows.at(-1).hasAppId,false);
+console.log('Document resume reconciliation and pending-initialization deduplication passed.');
