@@ -144,3 +144,13 @@ html,body,#receiver{width:100%;height:100%;margin:0;overflow:hidden;background:r
 @keyframes tv-double-caustic{0%,16%,100%{opacity:0;transform:translateX(-12%) skewX(-8deg)}32%{opacity:.8}72%{opacity:.45;transform:translateX(14%) skewX(5deg)}88%{opacity:0}}
 @keyframes tv-double-seam{0%,14%,100%{opacity:0;transform:translateX(-3vw)}28%,56%{opacity:1;transform:translateX(.6vw)}76%{opacity:.45;transform:translateX(-.2vw)}90%{opacity:0;transform:translateX(0)}}
 @media(prefers-reduced-motion:reduce){.player-fx .fx-video{animation:none}}
+
+/* Cast hardware-safe video surface (receiver 102).
+   Field comparison: identical Bust clip moves plain, black with old effects.
+   Keep the card border, rounded clipping and foreground scores; do not blend,
+   filter, scale or promote the hardware video surface. Posters keep their art.
+   An opaque black video backing replaces screen-blended transparency. */
+.player.video-active{contain:none;transform:none;filter:none;mix-blend-mode:normal;animation:none}
+.player-fx.has-video{contain:none;transform:none;filter:none;mix-blend-mode:normal}
+.player-fx.has-video .fx-video{mix-blend-mode:normal;filter:none;transform:none;clip-path:none;opacity:0;visibility:hidden;background:#000;border-radius:inherit}
+.player-fx.has-video .fx-video.ready{mix-blend-mode:normal;filter:none;transform:none;clip-path:none;opacity:1;visibility:visible}
